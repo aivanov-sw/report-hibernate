@@ -1,5 +1,5 @@
 package org.example.reporthibernate;
 
-public record AdditionalInfo(long eventId, int maxPlace, String credentials) {
+public record AdditionalInfo(String name, int maxPlace, String credentials) {
 
 }

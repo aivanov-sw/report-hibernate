@@ -1,34 +1,71 @@
 package org.example.reporthibernate;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.Persistence;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
-import java.util.Optional;
+import java.util.HashMap;
+import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-@Import(TestcontainersConfiguration.class)
-@ExtendWith(SpringExtension.class)
-@AutoConfigureTestDatabase
-@DataJpaTest
+@Testcontainers
 public class EventRepositoryTest {
 
-    @Autowired
-    private EventRepository eventRepository;
+    private EntityManagerFactory entityManagerFactory;
+
+    @Container
+    static PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:latest"));
+
+    @BeforeEach
+    void init() {
+        Map<String, String> properties = new HashMap<>();
+        properties.put("jakarta.persistence.jdbc.url", postgres.getJdbcUrl());
+        properties.put("jakarta.persistence.jdbc.user", postgres.getUsername());
+        properties.put("jakarta.persistence.jdbc.password", postgres.getPassword());
+        entityManagerFactory = Persistence.createEntityManagerFactory("templatePU", properties);
+    }
+
+    @AfterEach
+    void destroy() {
+        entityManagerFactory.close();
+    }
 
     @Test
     void shouldFindAdditionalInfo() {
-        AdditionalInfo info = new AdditionalInfo(3L, 34, "credentials");
-        Event savedEvent = eventRepository.save(new Event(null, "test1", "test", "decr", 200.0, info));
+        EntityManager entityManager = entityManagerFactory.createEntityManager();
+        entityManager.getTransaction().begin();
 
-        Optional<AdditionalInfo> result = eventRepository.findAdditionalInfo(savedEvent.getId());
+        AdditionalInfo info = new AdditionalInfo("Info-1", 34, "credentials");
+        Event event = new Event(null, "test1", "test", "decr", 200.0, info);
+        entityManager.persist(event);
 
-        assertTrue(result.isPresent());
+        entityManager.getTransaction().commit();
+        entityManager.clear();
+
+        entityManager.getTransaction().begin();
+
+        AdditionalInfo result = entityManager.createQuery(
+                        "SELECT e.additionalInfo FROM Event e WHERE e.id = :eventId",
+                        AdditionalInfo.class)
+                .setParameter("eventId", event.getId())
+                .getSingleResult();
+
+        entityManager.getTransaction().commit();
+        entityManager.close();
+
+        assertNotNull(result);
+        assertEquals(info.name(), result.name());
+        assertEquals(info.credentials(), result.credentials());
+        assertEquals(info.maxPlace(), result.maxPlace());
     }
 
 }
